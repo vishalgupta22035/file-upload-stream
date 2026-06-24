@@ -5,6 +5,8 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
 import { Upload } from '@aws-sdk/lib-storage';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 import { ByteCounterStream } from './byte-counter.stream';
 import { s3Client } from './s3.client';
@@ -21,7 +23,7 @@ export class UploadService {
 
       this.logger.info({
         fileName: file.originalname,
-        size: file.size,
+        fileSize: file.size,
         mimeType: file.mimetype,
       });
 
@@ -33,8 +35,9 @@ export class UploadService {
 
       const key = `${Date.now()}-${file.originalname}`;
 
-      this.logger.info(`S3 Key: ${key}`);
+      this.logger.info(`Generated S3 Key: ${key}`);
 
+      // S3 Upload
       const upload = new Upload({
         client: s3Client,
         params: {
@@ -61,14 +64,73 @@ export class UploadService {
 
       this.logger.info('Upload completed successfully');
 
+      // Generate Pre-Signed URL (valid for 1 hour)
+      const command = new GetObjectCommand({
+        Bucket: process.env.AWS_BUCKET_NAME!,
+        Key: key,
+      });
+
+      const signedUrl = await getSignedUrl(
+        s3Client,
+        command,
+        {
+          expiresIn: 3600, // 1 hour
+        },
+      );
+
+      this.logger.info('Pre-signed URL generated');
+
       return {
         success: true,
         message: 'File uploaded successfully',
         fileName: file.originalname,
         s3Key: key,
+        downloadUrl: signedUrl,
+        expiresIn: '1 hour',
       };
     } catch (error) {
-      this.logger.error(error);
+      this.logger.error(
+        {
+          error,
+        },
+        'File upload failed',
+      );
+
+      throw error;
+    }
+  }
+
+  async getFileUrl(key: string) {
+    try {
+      this.logger.info(`Generating URL for key: ${key}`);
+
+      const command = new GetObjectCommand({
+        Bucket: process.env.AWS_BUCKET_NAME!,
+        Key: key,
+      });
+
+      const signedUrl = await getSignedUrl(
+        s3Client,
+        command,
+        {
+          expiresIn: 3600,
+        },
+      );
+
+      return {
+        success: true,
+        key,
+        downloadUrl: signedUrl,
+        expiresIn: '1 hour',
+      };
+    } catch (error) {
+      this.logger.error(
+        {
+          error,
+          key,
+        },
+        'Failed to generate pre-signed URL',
+      );
 
       throw error;
     }

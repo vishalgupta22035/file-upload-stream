@@ -1,12 +1,14 @@
 import {
   BadRequestException,
   Controller,
+  Get,
+  Param,
   Post,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 
+import { FileInterceptor } from '@nestjs/platform-express';
 import { UploadService } from './upload.service';
 
 @Controller('upload')
@@ -25,5 +27,10 @@ export class UploadController {
     }
 
     return this.uploadService.upload(file);
+  }
+
+  @Get(':key')
+  async getFile(@Param('key') key: string) {
+    return this.uploadService.getFileUrl(key);
   }
 }
